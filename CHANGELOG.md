@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.13] - 2026-11-29
+
+### Changed
+
+- Oriented Object Detection: with a box selected, Alt+wheel starts at 0.2° per notch and doubles up to 1° while the wheel keeps spinning. A pause or a direction change returns the step to 0.2°.
+- The splash version label reads `Version 1.0.13 Build +13`.
+
 ## [1.0.12] - 2026-10-02
 
 ### Changed

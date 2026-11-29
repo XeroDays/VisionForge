@@ -46,7 +46,7 @@
         [["Shift", "wheel"], "Grow or shrink the selected box from the top-left corner"],
         [["←", "↑", "→", "↓"], "Nudge the selected box by 1 px"],
         [["Shift", "arrow"], "Nudge by 10 px"],
-        [["Alt", "wheel"], "Rotate the selected box by 1° (rotated projects)"],
+        [["Alt", "wheel"], "Rotate the selected box from 0.2° per notch up to 1° while spinning (rotated projects)"],
         [["Shift", "drag handle"], "Snap rotation to 15°"],
         [["Del"], "Delete the selected box"],
         [["Ctrl", "C"], "Copy the selected box"],

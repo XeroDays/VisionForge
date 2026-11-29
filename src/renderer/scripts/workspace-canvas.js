@@ -24,7 +24,9 @@
   const BOX_HANDLE_PX = 8;
   const BOX_MIN_SIZE = 4;
   const OBB_ANGLE_SNAP = 15;
-  const OBB_WHEEL_ROTATE_SMALL = 1;
+  const OBB_WHEEL_ROTATE_MIN = 0.2;
+  const OBB_WHEEL_ROTATE_MAX = 1;
+  const OBB_WHEEL_RAMP_MS = 180;
   const OBB_WHEEL_PERSIST_MS = 200;
   const HISTORY_PROJECT_KEY = "__project__";
   const NUDGE_PERSIST_MS = 200;
@@ -162,6 +164,9 @@
   let lastStagePointer = null;
   let wheelRotateTimer = null;
   let pendingWheelRotate = null;
+  let lastWheelRotateAt = 0;
+  let lastWheelRotateSign = 0;
+  let wheelRotateStep = OBB_WHEEL_ROTATE_MIN;
   let wheelResizeTimer = null;
   let pendingWheelResize = null;
   let wheelResizeBusy = false;
@@ -1189,7 +1194,22 @@
     await persistDetectionValue(pending.index, pending.value, pending.name);
   }
 
-  async function rotateSelectedByWheel(deltaY, step) {
+  function nextWheelRotateStep(deltaY) {
+    const now = Date.now();
+    const sign = deltaY < 0 ? -1 : 1;
+    const gap = now - lastWheelRotateAt;
+    if (gap > OBB_WHEEL_RAMP_MS || sign !== lastWheelRotateSign) {
+      wheelRotateStep = OBB_WHEEL_ROTATE_MIN;
+    } else {
+      wheelRotateStep = Math.min(OBB_WHEEL_ROTATE_MAX, wheelRotateStep * 2);
+    }
+    lastWheelRotateAt = now;
+    lastWheelRotateSign = sign;
+    return wheelRotateStep;
+  }
+
+  async function rotateSelectedByWheel(deltaY) {
+    const step = nextWheelRotateStep(deltaY);
     await flushWheelResizePersist();
     if (!canRotateSelectedObb()) return;
     const index = state.selectedDetectionIndex;
@@ -2939,7 +2959,7 @@
         return;
       }
       if (!event.altKey || !canRotateSelectedObb()) return;
-      void rotateSelectedByWheel(event.deltaY, OBB_WHEEL_ROTATE_SMALL);
+      void rotateSelectedByWheel(event.deltaY);
     },
     { passive: false },
   );
