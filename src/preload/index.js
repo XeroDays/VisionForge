@@ -27,6 +27,7 @@ const CH = {
   SELECT_IMAGES_FOLDER: "visionforge:select-images-folder",
   LIST_IMAGE_FOLDER: "visionforge:list-image-folder",
   IMPORT_DROPPED_IMAGES: "visionforge:import-dropped-images",
+  IMPORT_CLIPBOARD_IMAGES: "visionforge:import-clipboard-images",
   LOAD_PROJECT: "visionforge:load-project",
   OPEN_SOLUTION: "visionforge:open-solution",
   UPDATE_PROJECT: "visionforge:update-project",
@@ -70,6 +71,7 @@ contextBridge.exposeInMainWorld("visionforge", {
   listImageFolder: (folderPath) => ipcRenderer.invoke(CH.LIST_IMAGE_FOLDER, folderPath),
   importDroppedImages: (filePath, sourcePaths) =>
     ipcRenderer.invoke(CH.IMPORT_DROPPED_IMAGES, filePath, sourcePaths),
+  importClipboardImages: (filePath) => ipcRenderer.invoke(CH.IMPORT_CLIPBOARD_IMAGES, filePath),
   getPathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file) || "";

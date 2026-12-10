@@ -1,6 +1,6 @@
 {
   "name": "visionforge",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "description": "VisionForge — an Electron desktop application.",
   "license": "MIT",
   "main": "src/main/index.js",
@@ -10,7 +10,7 @@
     "prebuild:win": "node scripts/generate-windows-icon.js",
     "build:win": "electron-builder --win nsis --publish never",
     "postinstall": "node scripts/copy-vendor.js && node scripts/patch-electron-icon.js",
-    "test": "node --test tests/unit/detection-mapping.test.js tests/unit/detection-import-service.test.js tests/unit/export-service.test.js tests/unit/solution-argv.test.js"
+    "test": "node --test tests/unit/detection-mapping.test.js tests/unit/detection-import-service.test.js tests/unit/export-service.test.js tests/unit/solution-argv.test.js tests/unit/clipboard-files.test.js"
   },
   "build": {
     "appId": "com.visionforge.app",

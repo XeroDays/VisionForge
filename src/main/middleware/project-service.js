@@ -1,7 +1,10 @@
+const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { app, dialog, BrowserWindow } = require("electron");
+const { fileURLToPath } = require("url");
+const { app, dialog, BrowserWindow, clipboard } = require("electron");
 const { createLogger } = require("../services/visionforge-logger");
+const { parseHdrop } = require("../helpers/clipboard-files");
 const { recordSolution } = require("../services/history-solutions-store");
 const { setAllowedImagesDir, isAllowedImagePath } = require("../services/image-protocol");
 const { isValidAnnotation, isSupportedAnnotation } = require("../../shared/enums/annotation-types");
@@ -696,6 +699,208 @@ function closeProject() {
   return { ok: true };
 }
 
+function safeReadBuffer(format) {
+  try {
+    const value = clipboard.readBuffer(format);
+    return Buffer.isBuffer(value) ? value : Buffer.alloc(0);
+  } catch (err) {
+    log.warn("could not read clipboard format", { format, error: String(err?.message || err) });
+    return Buffer.alloc(0);
+  }
+}
+
+function clipboardLikelyHasFiles() {
+  try {
+    return clipboard.availableFormats().some((format) => {
+      const name = String(format || "").toLowerCase();
+      return name === "text/uri-list" || name.includes("hdrop") || name === "filenamew" || name === "filename";
+    });
+  } catch (err) {
+    log.warn("could not list clipboard formats", { error: String(err?.message || err) });
+    return false;
+  }
+}
+
+function pathsFromUriList(text) {
+  return String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#") && /^file:/i.test(line))
+    .map((line) => {
+      try {
+        return fileURLToPath(line);
+      } catch {
+        return "";
+      }
+    })
+    .filter(Boolean);
+}
+
+function readFileNameW() {
+  const wide = safeReadBuffer("FileNameW");
+  if (wide.length < 2) return [];
+  const text = wide.toString("utf16le").split("\u0000").find((part) => part.trim()) || "";
+  const name = text.replace(/^\uFEFF/, "").trim();
+  return name ? [name] : [];
+}
+
+function readWindowsFileDrop() {
+  if (process.platform !== "win32") return [];
+  const script = [
+    "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)",
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "[System.Windows.Forms.Clipboard]::GetFileDropList() | ForEach-Object { $_ }",
+  ].join("; ");
+  try {
+    const output = execFileSync(
+      "powershell.exe",
+      ["-NoProfile", "-STA", "-Command", script],
+      { encoding: "utf8", windowsHide: true, timeout: 8000, maxBuffer: 10 * 1024 * 1024 },
+    );
+    return String(output || "")
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^\uFEFF/, "").trim())
+      .filter(Boolean);
+  } catch (err) {
+    log.warn("could not read Windows file drop", { error: String(err?.message || err) });
+    return [];
+  }
+}
+
+function readClipboardFilePaths() {
+  const hdrop = safeReadBuffer("CF_HDROP");
+  const fromDrop = parseHdrop(hdrop);
+  if (fromDrop.length) return fromDrop;
+  if (hdrop.length) log.warn("CF_HDROP present but no paths", { bytes: hdrop.length });
+  if (!clipboardLikelyHasFiles()) return [];
+
+  try {
+    const fromUri = pathsFromUriList(clipboard.read("text/uri-list"));
+    if (fromUri.length) return fromUri;
+  } catch (err) {
+    log.warn("could not read text/uri-list", { error: String(err?.message || err) });
+  }
+
+  const fromShell = readWindowsFileDrop();
+  if (fromShell.length) return fromShell;
+  return readFileNameW();
+}
+
+function clipboardStamp(date) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+function uniqueClipboardPngName(destDir, date = new Date()) {
+  const stem = `clipboard-${clipboardStamp(date)}`;
+  let name = `${stem}.png`;
+  let n = 2;
+  while (fs.existsSync(path.join(destDir, name))) {
+    name = `${stem}-${n}.png`;
+    n += 1;
+  }
+  return name;
+}
+
+function writeClipboardPng(filePath, pngBuffer) {
+  const startedAt = log.enter("writeClipboardPng");
+  const result = readSolution(filePath);
+  if (!result.ok) {
+    log.exit("writeClipboardPng", startedAt, { ok: false, reason: result.reason });
+    return { ...result, kind: "bitmap" };
+  }
+
+  const folder = String(result.project?.imagesFolder || "").trim();
+  if (!folder) {
+    log.exit("writeClipboardPng", startedAt, { ok: false, reason: "missing-folder" });
+    return { ok: false, kind: "bitmap", reason: "missing-folder" };
+  }
+  if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
+    log.exit("writeClipboardPng", startedAt, { ok: false, reason: "invalid-folder" });
+    return { ok: false, kind: "bitmap", reason: "invalid-folder" };
+  }
+
+  const destDir = path.resolve(folder);
+  const name = uniqueClipboardPngName(destDir);
+  const dest = path.join(destDir, name);
+  try {
+    fs.writeFileSync(dest, pngBuffer);
+  } catch (err) {
+    log.warn("could not write clipboard image", { dest, error: String(err?.message || err) });
+    log.exit("writeClipboardPng", startedAt, { ok: false, reason: "write-failed" });
+    return { ok: false, kind: "bitmap", reason: "write-failed" };
+  }
+
+  const synced = refreshFolderDerivedState(result);
+  const listed = listImageFiles(destDir);
+  if (listed.ok) setAllowedImagesDir(listed.folderPath);
+
+  log.info("imported clipboard image", { name, folder: destDir });
+  log.exit("writeClipboardPng", startedAt, { ok: true, name });
+  return {
+    ok: true,
+    kind: "bitmap",
+    copied: 1,
+    skipped: 0,
+    filePath: synced.filePath || result.filePath,
+    name: synced.name || result.name,
+    project: synced.project || result.project,
+    folderPath: destDir,
+    files: listed.ok ? listed.files : [],
+    newFiles: [name],
+  };
+}
+
+function importClipboardImages(filePath) {
+  const startedAt = log.enter("importClipboardImages");
+  let paths = [];
+  try {
+    paths = readClipboardFilePaths();
+  } catch (err) {
+    log.error("importClipboardImages failed", { error: String(err?.message || err) });
+    log.exit("importClipboardImages", startedAt, { ok: false, reason: "clipboard" });
+    return { ok: false, reason: "clipboard" };
+  }
+
+  if (paths.length) {
+    const imagePaths = paths.filter((item) => isSafeImageName(path.basename(String(item || "").trim())));
+    if (!imagePaths.length) {
+      log.exit("importClipboardImages", startedAt, { ok: false, reason: "no-images" });
+      return { ok: false, kind: "files", reason: "no-images" };
+    }
+    const imported = importDroppedImages(filePath, imagePaths);
+    log.exit("importClipboardImages", startedAt, {
+      ok: Boolean(imported.ok),
+      kind: "files",
+      reason: imported.reason,
+    });
+    return { ...imported, kind: "files" };
+  }
+
+  let png = null;
+  try {
+    const image = clipboard.readImage();
+    if (image && !image.isEmpty()) png = image.toPNG();
+  } catch (err) {
+    log.error("importClipboardImages failed", { error: String(err?.message || err) });
+    log.exit("importClipboardImages", startedAt, { ok: false, reason: "clipboard" });
+    return { ok: false, reason: "clipboard" };
+  }
+
+  if (!png?.length) {
+    log.exit("importClipboardImages", startedAt, { ok: true, kind: "none" });
+    return { ok: true, kind: "none" };
+  }
+
+  const written = writeClipboardPng(filePath, png);
+  log.exit("importClipboardImages", startedAt, {
+    ok: Boolean(written.ok),
+    kind: "bitmap",
+    reason: written.reason,
+  });
+  return written;
+}
+
 module.exports = {
   getDefaultProjectsDir,
   ensureDefaultProjectsDir,
@@ -710,4 +915,5 @@ module.exports = {
   selectImagesFolder,
   listImageFolder,
   importDroppedImages,
+  importClipboardImages,
 };

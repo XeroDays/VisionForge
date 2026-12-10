@@ -3408,6 +3408,78 @@
     return isTypingTarget(target);
   }
 
+  const PASTE_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"]);
+  let clipboardPasteBusy = false;
+  let clipboardPasteArmed = false;
+
+  function extensionOfPath(filePath) {
+    const name = String(filePath || "");
+    const dot = name.lastIndexOf(".");
+    return dot >= 0 ? name.slice(dot).toLowerCase() : "";
+  }
+
+  async function pasteClipboardOrBox() {
+    if (clipboardPasteBusy || !state.filePath) return;
+    clipboardPasteBusy = true;
+    let overlayOn = false;
+    const showOverlay = async () => {
+      if (overlayOn) return;
+      overlayOn = true;
+      await showLoadingOverlay();
+    };
+    const hideOverlay = () => {
+      if (!overlayOn) return;
+      overlayOn = false;
+      hideLoadingOverlay();
+    };
+    try {
+      const resultPromise = Promise.resolve(
+        window.visionforge?.importClipboardImages?.(state.filePath) ?? { ok: true, kind: "none" },
+      );
+      let settled = false;
+      resultPromise.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        },
+      );
+      await waitForPaint();
+      if (!settled) await showOverlay();
+      const result = await resultPromise;
+      if (!result || result.kind === "none") {
+        hideOverlay();
+        await pasteWorkspaceClipboard();
+        return;
+      }
+      if (result.reason === "no-images") {
+        hideOverlay();
+        window.showAppAlert?.("Paste image files only.");
+        return;
+      }
+      if (!result.ok) {
+        hideOverlay();
+        if (result.reason === "missing-folder") {
+          window.showAppAlert?.("Select an Image Folder first.");
+        } else {
+          window.showAppAlert?.("Could not add images.");
+        }
+        log.warn("could not paste clipboard images", { reason: result.reason });
+        return;
+      }
+      if (!overlayOn) await showOverlay();
+      window.refreshWorkspaceImages?.(result.folderPath, result.files, result.project?.assets, result.newFiles);
+      log.info("clipboard images imported", { kind: result.kind, copied: result.copied, skipped: result.skipped });
+    } catch (err) {
+      window.showAppAlert?.("Could not add images.");
+      log.error("pasteClipboardOrBox failed", { error: String(err?.message || err) });
+    } finally {
+      hideOverlay();
+      clipboardPasteBusy = false;
+    }
+  }
+
   document.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     if (canvasShortcutsBlocked(event.target)) return;
@@ -3428,9 +3500,44 @@
       return;
     }
     if (key === "v") {
-      event.preventDefault();
-      void pasteWorkspaceClipboard();
+      if (event.repeat || clipboardPasteBusy) {
+        event.preventDefault();
+        return;
+      }
+      clipboardPasteArmed = true;
+      setTimeout(() => {
+        if (!clipboardPasteArmed) return;
+        clipboardPasteArmed = false;
+        void pasteClipboardOrBox();
+      }, 0);
     }
+  });
+
+  document.addEventListener("paste", (event) => {
+    if (!clipboardPasteArmed) return;
+    clipboardPasteArmed = false;
+    if (canvasShortcutsBlocked(event.target)) return;
+    const files = Array.from(event.clipboardData?.files || []);
+    if (files.length) {
+      event.preventDefault();
+      const paths = [];
+      files.forEach((file) => {
+        const filePath = window.visionforge?.getPathForFile?.(file) || "";
+        if (!filePath || !PASTE_IMAGE_EXTENSIONS.has(extensionOfPath(filePath))) return;
+        paths.push(filePath);
+      });
+      if (paths.length) {
+        clipboardPasteBusy = true;
+        void Promise.resolve(window.importWorkspaceImages?.(paths)).finally(() => {
+          clipboardPasteBusy = false;
+        });
+        return;
+      }
+      void pasteClipboardOrBox();
+      return;
+    }
+    event.preventDefault();
+    void pasteClipboardOrBox();
   });
 
   document.addEventListener("keydown", (event) => {

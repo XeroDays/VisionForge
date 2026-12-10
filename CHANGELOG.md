@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.14] - 2026-12-10
+
+### Added
+
+- Ctrl+V adds copied image files or a screenshot to the open project. A copied box still pastes when the clipboard has no image.
+
+### Changed
+
+- The splash version label reads `Version 1.0.14 Build +14`.
+
 ## [1.0.13] - 2026-11-29
 
 ### Changed

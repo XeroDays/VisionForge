@@ -131,6 +131,11 @@ function registerIpcHandlers() {
     return projectService.importDroppedImages(filePath, sourcePaths);
   });
 
+  ipcMain.handle(channels.IMPORT_CLIPBOARD_IMAGES, async (_event, filePath) => {
+    log.info("IMPORT_CLIPBOARD_IMAGES");
+    return projectService.importClipboardImages(filePath);
+  });
+
   ipcMain.handle(channels.LOAD_PROJECT, async (_event, filePath) => {
     log.info("LOAD_PROJECT", { filePath });
     return projectService.loadProject(filePath);

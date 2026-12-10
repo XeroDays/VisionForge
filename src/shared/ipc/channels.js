@@ -28,6 +28,7 @@ module.exports = {
   SELECT_IMAGES_FOLDER: "visionforge:select-images-folder",
   LIST_IMAGE_FOLDER: "visionforge:list-image-folder",
   IMPORT_DROPPED_IMAGES: "visionforge:import-dropped-images",
+  IMPORT_CLIPBOARD_IMAGES: "visionforge:import-clipboard-images",
   LOAD_PROJECT: "visionforge:load-project",
   /** Main → renderer: `{ filePath }` from a double-clicked `.VFSln` or a second launch. */
   OPEN_SOLUTION: "visionforge:open-solution",

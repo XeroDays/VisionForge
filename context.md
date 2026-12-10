@@ -594,6 +594,23 @@ Close the File menu → if `imagesFolder` is empty, alert “Select an Image Fol
 
 ---
 
+### Paste clipboard images
+
+**Trigger:** Ctrl+V while a project is open and canvas shortcuts are allowed (not typing, not a dialog, not Settings, Process Image, or Import From Video)
+
+**Flow:**
+Same guards as other canvas shortcuts. Text paste in search and label rename is unchanged. The paste event resolves copied files with `getPathForFile` (same filter as a drop) and calls `importWorkspaceImages`. If that list is empty, main reads the clipboard: `CF_HDROP`, else `text/uri-list`, else the Windows file-drop list, else `FileNameW`. Image paths go through `importDroppedImages` (skip same-folder / existing basename, never overwrite). A file list with no images alerts “Paste image files only.” and does not paste a box. A file list wins over a bitmap thumbnail. A screenshot or snip (`clipboard.readImage`, no file list) is written into `imagesFolder` as `clipboard-YYYYMMDD-HHmmss.png` (`-2`, `-3`, … if that name exists), then the same folder sync as a drop. No `imagesFolder` alerts “Select an Image Folder first.” Otherwise the copied names stay teal and the canvas opens the first new image. An empty or text clipboard falls through to box paste. Edit → Paste stays box-only.
+
+**Files:**
+- `src/renderer/scripts/workspace-canvas.js` — Ctrl+V
+- `src/main/helpers/clipboard-files.js` — `CF_HDROP` parse
+- `src/main/middleware/project-service.js` — `importClipboardImages`
+- `src/preload/index.js` — `importClipboardImages`
+- `src/renderer/scripts/shortcuts-dialog.js` — Ctrl+V row
+- `src/renderer/index.html` — Edit menu hint
+
+---
+
 ### Import From Video
 
 **Trigger:** File → Import from video (enabled only while a project is open)
@@ -897,6 +914,7 @@ checkout → Node 20 → `npm ci` → `npm run build:win` → upload `dist/*.exe
 | Renderer logger | `src/renderer/scripts/renderer-logger.js` |
 | App icon resolver | `src/main/helpers/app-icon.js` |
 | `.VFSln` argv parser | `src/main/helpers/solution-argv.js` |
+| Clipboard file list | `src/main/helpers/clipboard-files.js` |
 | License registration | `src/main/services/license-service.js` |
 | Release update UI | `src/renderer/scripts/release-update-panel.js` |
 | Workspace canvas / playback | `src/renderer/scripts/workspace-canvas.js` |
@@ -1124,6 +1142,7 @@ Renderer
 - Create / open / load / update / close `.VFSln` session (`onnxModelPath`, `onnxModelType`, `onnxConfidence` on create/update)
 - Image folder picker and listing
 - Dropped-image copy into `imagesFolder` (`importDroppedImages`)
+- Clipboard image paste into `imagesFolder` (`importClipboardImages`)
 - Append-only `assets` sync
 - Delete Asset (unlink image + sidecars + VFSln row)
 - Start page and workspace canvas
@@ -1175,7 +1194,7 @@ Renderer
 | Window preload | Separate preload per window (main vs splash) |
 | CSS | Dark theme (`#0b0b0d` main, `#0f1419` splash); thin custom scrollbar (`::-webkit-scrollbar` + `scrollbar-color`, gold active thumb) on overflow panes |
 | Storage path (planned) | `Documents/VisionForge/` |
-| App artifact name | `VisionForgev{version}.exe` (for example `VisionForgev1.0.13.exe`; `{version}` is `package.json` `version`) |
+| App artifact name | `VisionForgev{version}.exe` (for example `VisionForgev1.0.14.exe`; `{version}` is `package.json` `version`) |
 | Node version (CI) | 20 |
 | Module system | CommonJS (`require` / `module.exports`) |
 | HTML loading | `win.loadFile()` — no dev server |
@@ -1208,6 +1227,7 @@ Renderer
 | `visionforge:select-images-folder` | invoke | `register.js` | Native open-directory dialog for images |
 | `visionforge:list-image-folder` | invoke | `register.js` | List image files in a folder (non-recursive) |
 | `visionforge:import-dropped-images` | invoke | `register.js` | Copy dropped image files into `imagesFolder` and append VFSln `assets` |
+| `visionforge:import-clipboard-images` | invoke | `register.js` | Copy clipboard image files, or write a screenshot PNG, into `imagesFolder` and append VFSln `assets` |
 | `visionforge:load-project` | invoke | `register.js` | Read `.VFSln`, sync `assets`, import empty detections, record history |
 | `visionforge:open-solution` | push (main→renderer) | `index.js` send | Open a double-clicked `.VFSln` (`{ filePath }`) via `showWorkspace` |
 | `visionforge:update-project` | invoke | `register.js` | Merge keys into `.VFSln` and write (`imagesFolder` also syncs assets + detections) |
@@ -1251,17 +1271,17 @@ Renderer
 
 ---
 
-## Current State Notes (as of v1.0.13, `BUILD_VERSION` 13)
+## Current State Notes (as of v1.0.14, `BUILD_VERSION` 14)
 
 - **Splash/bootstrap** — Flowter-parity: splash shows immediately, license prefetch overlaps heavy IPC load, Register during `"Checking for updates…"`, `LICENSE_UPDATE` before splash close (no 1s delay before the send). Version label is `Version {version} Build +{build}` (build zero-padded to two digits)
-- **Updates:** `#btn-new-release` (top-right, gold glow) when local `BUILD_VERSION` 13 is less than server `buildVersion`. ForceUpdate locks the start page behind a non-dismissible download modal (`z-index` 1000)
+- **Updates:** `#btn-new-release` (top-right, gold glow) when local `BUILD_VERSION` 14 is less than server `buildVersion`. ForceUpdate locks the start page behind a non-dismissible download modal (`z-index` 1000)
 - **Minimize** uses `win.minimize()` so the app stays on the Windows taskbar (no system tray)
 - **Main window** maximizes after splash (not fullscreen)
 - **App logo** at `src/renderer/images/logo/VisionForge.png`
 - **Create project** writes `{Name}.VFSln` (JSON: format, version, name, imagesFolder, labels, assets, annotationType, annotationMode, onnxModelPath, onnxModelType, onnxConfidence). Annotation type/mode come from the create dialog catalog and are required for new projects. All project config belongs in that file. `object-detection-bbox` and `oriented-object-detection` are creatable; all other types appear disabled with a **Coming soon** badge in the dropdown. The dialog defaults to Object Detection — Bounding Box. On an OBB project the left rail shows Hexagon instead of Box; **W** toggles Cursor and that draw tool. Click-drag creates an axis-aligned box (`angle: 0`); the selected box has a rotation handle (Shift snaps 15°) and Alt+wheel rotates it from 0.2° per notch, doubling to 1° while spinning (resets after 180ms or a direction change). OBB detections store `{ xc, yc, w, h, angle }` (degrees). The middleware rejects coming-soon pairs via `isSupportedAnnotation`; existing projects with other types still load and export normally via `isValidAnnotation`.
 - **Open existing project** / **Recent** / double-click loads the `.VFSln` and shows the workspace canvas (playback bar + Assets tab). `loadProject` appends missing image names to `assets` and fills empty `detections` from sidecar txt/xml. NSIS `fileAssociations` registers `.VFSln` to the installed exe (`VisionForge.exe "%1"`); `npm start` is not that handler. A second launch quits and forwards the path to the open window.
 - **Labels:** if VFSln `labels` is empty, import `{project-folder}/classes.txt` then `{imagesFolder}/classes.txt` as `{ id, name }` (id from 0) and list them in the Labels tab. Each row shows a circle in that `id`’s box color (golden-angle HSL) between the id and the name. Existing labels are never overwritten by that import. **Add**, **rename**, and **delete** write VFSln `labels` only (never `classes.txt`). Rename keeps the same `id`; delete does not renumber remaining ids.
-- **Image folder** is picked via File → Select Image Folder or the Select Images tool; path is stored as `imagesFolder` in the VFSln and restored on open. That save also syncs `assets` (append-only, with `addedAt` on new rows and a one-time creation-time backfill when a row has none) and imports empty detections. Drag image files onto the workspace, or File → **Import images** (multi-select), copies them into that folder and appends new `assets` rows through `importWorkspaceImages`. Requires a selected folder; existing names are not overwritten. After an import, the canvas opens the first image of that batch. Those names stay teal in Assets until the frame changes away from that file, and a later import does not clear earlier unvisited names. File → **Import from video** opens `#import-from-video-screen`. Browse accepts MP4, M4V, and WebM and opens in the last chosen video folder (`lastVideoBrowseDir`); the first time it opens `Documents/VisionForge`. **Apply object detections** is enabled only when the project has a detection model. **Process** extracts every Nth frame (`ffmpeg-static`) into a left-side grid, then runs that model on each frame when the checkbox is checked and draws amber boxes on the contained thumbnails. **Import (N)** appears when one or more frames are selected (N is the selection count) and copies those files through `importWorkspaceImages` then resets and closes this screen so the workspace shows the first new image; checked imports also write those detections onto the new assets. Choosing a video shows duration, size, frame rate, and total frames, and frame jump cannot exceed half that frame count. Ctrl+wheel on the frame grid changes thumbnail size between 80px and 360px and the boxes stay aligned. Both File items stay disabled until a project is open.
+- **Image folder** is picked via File → Select Image Folder or the Select Images tool; path is stored as `imagesFolder` in the VFSln and restored on open. That save also syncs `assets` (append-only, with `addedAt` on new rows and a one-time creation-time backfill when a row has none) and imports empty detections. Drag image files onto the workspace, or File → **Import images** (multi-select), copies them into that folder and appends new `assets` rows through `importWorkspaceImages`. Ctrl+V does the same for copied image files, and writes a screenshot or snip as `clipboard-YYYYMMDD-HHmmss.png` (`-2`, `-3`, … if that name exists). Requires a selected folder; existing names are not overwritten. After an import, the canvas opens the first image of that batch. Those names stay teal in Assets until the frame changes away from that file, and a later import does not clear earlier unvisited names. File → **Import from video** opens `#import-from-video-screen`. Browse accepts MP4, M4V, and WebM and opens in the last chosen video folder (`lastVideoBrowseDir`); the first time it opens `Documents/VisionForge`. **Apply object detections** is enabled only when the project has a detection model. **Process** extracts every Nth frame (`ffmpeg-static`) into a left-side grid, then runs that model on each frame when the checkbox is checked and draws amber boxes on the contained thumbnails. **Import (N)** appears when one or more frames are selected (N is the selection count) and copies those files through `importWorkspaceImages` then resets and closes this screen so the workspace shows the first new image; checked imports also write those detections onto the new assets. Choosing a video shows duration, size, frame rate, and total frames, and frame jump cannot exceed half that frame count. Ctrl+wheel on the frame grid changes thumbnail size between 80px and 360px and the boxes stay aligned. Both File items stay disabled until a project is open.
 - **Assets (VFSln):** `{ name, width, height, detections: [{ labelid, value }] }`. Folder sync is append-only; **Delete Asset** (Assets-tab right-click) removes the image file, matching `.txt`/`.xml` sidecars, and that VFSln row. Playback still lists the folder. `width`/`height` filled when that image is previewed (or on box persist). YOLO `value` is `{ xc, yc, w, h }` with `xc = ((x1+x2)/2)/image_width` (same pattern for `yc`, `w`, `h`), clamped to 0–1 and written to 6 decimal places on edit (LabelImg / Ultralytics style); VOC is integer `{ xmin, ymin, xmax, ymax }`. Non-empty detections are not overwritten by sidecar import.
 - **Loading project overlay:** non-dismissible spinner during `loadProject` / `imagesFolder` save until the image list is ready.
 - **Detections tab:** lists VFSln detections for the current image (label name by `labelid`, with the same color circle as the Labels tab); refreshes on frame change. Click a row to select that box; hover trash (or Delete / Backspace when a box is selected) removes that detection only.
@@ -1275,10 +1295,10 @@ Renderer
 - **Settings:** titlebar gear opens `#settings-overlay` (left sections / right pane). **AI Model** sets this project’s ONNX path, type (Object Detection and Oriented Object Detection enabled; Image Classification and Instance Segmentation show **Coming soon**), and confidence (1–99%, default 25%). All three fields are disabled on the start page. Apply writes `onnxModelPath` / `onnxModelType` / `onnxConfidence` to the open `.VFSln`. Cancel / Escape discard unsaved edits.
 - **Process Image:** left-rail `fa-image` command (visible only when a project is open and a canvas image is previewed). Opens `#process-image-screen` with that `vfimg:` snapshot fit-to-screen. Process uses the project AI Model (`object-detection` or `oriented-object-detection`) and `onnxConfidence`, runs YOLO ONNX in main, and draws preview boxes (rotated polygons for OBB) plus a Detections tab. **Apply** writes those boxes (including `score`) through `applyWorkspaceDetections` and returns to the workspace. Back / Escape return without writing.
 - **Auto detect:** left-rail `fa-wand-magic-sparkles` (same visibility). The wand is disabled until the project has a detection model. If no model path is set on the solution, shows an error. If the type is not object detection or oriented object detection, shows an error. Otherwise runs ONNX on the current image using the project model and `onnxConfidence`, **replaces** that asset’s VFSln detections (including `angle` on OBB projects and `score`), and redraws canvas boxes / Detections tab. A **Revert** button appears on the top-left view toolbar until the image changes; Revert restores the previous detections. Changing images keeps the new boxes.
-- **Edit / Help:** Undo, Redo, Copy, Paste, and Delete live on Edit. Help opens Keyboard shortcuts (also F1) and About. Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z undo and redo per image (label edits use a project-level stack key). History clears when the project closes.
+- **Edit / Help:** Undo, Redo, Copy, Paste, and Delete live on Edit. Help opens Keyboard shortcuts (also F1) and About. Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z undo and redo per image (label edits use a project-level stack key). Ctrl+V adds clipboard images, or pastes a copied box when the clipboard has none. Edit → Paste stays box-only. History clears when the project closes.
 - **Assets:** search, All / Labeled / Unlabeled / Flagged, **F** or the flag icon toggles `flagged`, and Thumbs (stored as `assetsThumbnails` in `configuration.vfson`). A/D and arrow frame steps follow the filtered list. Labels have an eye (hide) and Alt+click on the color circle (solo).
 - **Export OBB modes:** `yolo-obb`, `dota` (pixel corners, class name, difficulty 0), `rotated-rectangle-obb` (normalized xywh + radians), `4-point-quadrilateral` (pixel corners), `rotated-coco-json` (`bbox` xc,yc,w,h,angle in pixels plus 8-point `segmentation`).
-- **Tests:** `npm test` runs `tests/unit` for detection mapping, sidecar parse, export modes, and `.VFSln` argv parsing.
+- **Tests:** `npm test` runs `tests/unit` for detection mapping, sidecar parse, export modes, `.VFSln` argv parsing, and clipboard file-list parsing.
 - **Recent projects** come from `Documents/VisionForge/history-solutions.vfson` (create/open upsert, max 20). Right-click a row → **Remove from list** drops that entry from the file and refreshes the list; the `.VFSln` is not deleted.
-- **Tests:** `npm test` (`node:test`) covers mapping math, YOLO/VOC sidecar parse, export modes, and `.VFSln` argv parsing
+- **Tests:** `npm test` (`node:test`) covers mapping math, YOLO/VOC sidecar parse, export modes, `.VFSln` argv parsing, and clipboard file-list parsing
 - **Workspace folder** is `49. PixelTag` on disk; product name is **VisionForge**
