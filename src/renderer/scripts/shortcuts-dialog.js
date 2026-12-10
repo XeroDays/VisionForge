@@ -50,7 +50,7 @@
         [["Shift", "drag handle"], "Snap rotation to 15°"],
         [["Del"], "Delete the selected box"],
         [["Ctrl", "C"], "Copy the selected box"],
-        [["Ctrl", "V"], "Add clipboard images, or paste the copied box when the clipboard has none"],
+        [["Ctrl", "V"], "Paste the copied box, or add a newer screenshot or copied image"],
         [["Ctrl", "Z"], "Undo"],
         [["Ctrl", "Y"], "Redo"],
       ],

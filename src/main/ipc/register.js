@@ -136,6 +136,10 @@ function registerIpcHandlers() {
     return projectService.importClipboardImages(filePath);
   });
 
+  ipcMain.handle(channels.CLIPBOARD_FINGERPRINT, async () => {
+    return projectService.clipboardFingerprint();
+  });
+
   ipcMain.handle(channels.LOAD_PROJECT, async (_event, filePath) => {
     log.info("LOAD_PROJECT", { filePath });
     return projectService.loadProject(filePath);

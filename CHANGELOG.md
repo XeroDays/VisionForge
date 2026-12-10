@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.15] - 2026-12-10
+
+### Fixed
+
+- Ctrl+V pastes a copied box when the clipboard has not changed. A screenshot or copied image taken after that copy is added as an asset.
+
+### Changed
+
+- The splash version label reads `Version 1.0.15 Build +15`.
+
 ## [1.0.14] - 2026-12-10
 
 ### Added

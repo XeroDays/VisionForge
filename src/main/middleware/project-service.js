@@ -1,4 +1,5 @@
 const { execFileSync } = require("child_process");
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { fileURLToPath } = require("url");
@@ -851,6 +852,34 @@ function writeClipboardPng(filePath, pngBuffer) {
   };
 }
 
+function clipboardFingerprint() {
+  const fromDrop = parseHdrop(safeReadBuffer("CF_HDROP"));
+  if (fromDrop.length) return `files:${fromDrop.join("\n")}`;
+  if (clipboardLikelyHasFiles()) {
+    const named = readFileNameW();
+    if (named.length) return `files:${named.join("\n")}`;
+  }
+  try {
+    const image = clipboard.readImage();
+    if (image && !image.isEmpty()) {
+      const png = image.toPNG();
+      if (png?.length) {
+        const hash = crypto.createHash("sha1").update(png).digest("hex");
+        return `bitmap:${png.length}:${hash}`;
+      }
+    }
+  } catch (err) {
+    log.warn("could not fingerprint clipboard image", { error: String(err?.message || err) });
+  }
+  let text = "";
+  try {
+    text = String(clipboard.readText() || "").slice(0, 80);
+  } catch {
+    text = "";
+  }
+  return `text:${text}`;
+}
+
 function importClipboardImages(filePath) {
   const startedAt = log.enter("importClipboardImages");
   let paths = [];
@@ -916,4 +945,5 @@ module.exports = {
   listImageFolder,
   importDroppedImages,
   importClipboardImages,
+  clipboardFingerprint,
 };

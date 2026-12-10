@@ -144,6 +144,7 @@
     assetsByName: new Map(),
     magicRevert: null,
     clipboard: null,
+    clipboardStamp: Promise.resolve(""),
     sortDetectionsByScore: false,
     hiddenLabelIds: new Set(),
     soloLabelId: null,
@@ -1734,6 +1735,9 @@
       state.clipboard = null;
       return false;
     }
+    state.clipboardStamp = Promise.resolve(window.visionforge?.clipboardFingerprint?.() ?? "")
+      .then((stamp) => String(stamp || ""))
+      .catch(() => "");
     window.refreshEditMenu?.();
     log.info("box copied", { name: file.name, index: state.selectedDetectionIndex });
     return true;
@@ -2712,6 +2716,7 @@
     state.onnxConfidence = window.VisionForgeAiModelTypes?.DEFAULT_CONFIDENCE ?? 0.25;
     state.magicRevert = null;
     state.clipboard = null;
+    state.clipboardStamp = Promise.resolve("");
     panning = false;
     lastFrameWheelAt = 0;
     setWorkspaceChrome(false);
@@ -3418,7 +3423,25 @@
     return dot >= 0 ? name.slice(dot).toLowerCase() : "";
   }
 
+  async function copiedBoxStillMatchesClipboard() {
+    if (!state.clipboard?.value) return false;
+    const saved = String(await (state.clipboardStamp || Promise.resolve("")));
+    let current = "";
+    try {
+      current = String(await window.visionforge?.clipboardFingerprint?.() ?? "");
+    } catch {
+      current = saved;
+    }
+    const same = saved === current;
+    log.info("clipboard stamp compared", { same });
+    return same;
+  }
+
   async function pasteClipboardOrBox() {
+    if (await copiedBoxStillMatchesClipboard()) {
+      await pasteWorkspaceClipboard();
+      return;
+    }
     if (clipboardPasteBusy || !state.filePath) return;
     clipboardPasteBusy = true;
     let overlayOn = false;
@@ -3518,6 +3541,30 @@
     clipboardPasteArmed = false;
     if (canvasShortcutsBlocked(event.target)) return;
     const files = Array.from(event.clipboardData?.files || []);
+    if (state.clipboard?.value) {
+      event.preventDefault();
+      void (async () => {
+        if (await copiedBoxStillMatchesClipboard()) {
+          await pasteWorkspaceClipboard();
+          return;
+        }
+        const paths = [];
+        files.forEach((file) => {
+          const filePath = window.visionforge?.getPathForFile?.(file) || "";
+          if (!filePath || !PASTE_IMAGE_EXTENSIONS.has(extensionOfPath(filePath))) return;
+          paths.push(filePath);
+        });
+        if (paths.length) {
+          clipboardPasteBusy = true;
+          void Promise.resolve(window.importWorkspaceImages?.(paths)).finally(() => {
+            clipboardPasteBusy = false;
+          });
+          return;
+        }
+        await pasteClipboardOrBox();
+      })();
+      return;
+    }
     if (files.length) {
       event.preventDefault();
       const paths = [];

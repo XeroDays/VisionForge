@@ -599,7 +599,7 @@ Close the File menu → if `imagesFolder` is empty, alert “Select an Image Fol
 **Trigger:** Ctrl+V while a project is open and canvas shortcuts are allowed (not typing, not a dialog, not Settings, Process Image, or Import From Video)
 
 **Flow:**
-Same guards as other canvas shortcuts. Text paste in search and label rename is unchanged. The paste event resolves copied files with `getPathForFile` (same filter as a drop) and calls `importWorkspaceImages`. If that list is empty, main reads the clipboard: `CF_HDROP`, else `text/uri-list`, else the Windows file-drop list, else `FileNameW`. Image paths go through `importDroppedImages` (skip same-folder / existing basename, never overwrite). A file list with no images alerts “Paste image files only.” and does not paste a box. A file list wins over a bitmap thumbnail. A screenshot or snip (`clipboard.readImage`, no file list) is written into `imagesFolder` as `clipboard-YYYYMMDD-HHmmss.png` (`-2`, `-3`, … if that name exists), then the same folder sync as a drop. No `imagesFolder` alerts “Select an Image Folder first.” Otherwise the copied names stay teal and the canvas opens the first new image. An empty or text clipboard falls through to box paste. Edit → Paste stays box-only.
+Same guards as other canvas shortcuts. Text paste in search and label rename is unchanged. The paste event resolves copied files with `getPathForFile` (same filter as a drop) and calls `importWorkspaceImages`. If that list is empty, main reads the clipboard: `CF_HDROP`, else `text/uri-list`, else the Windows file-drop list, else `FileNameW`. Image paths go through `importDroppedImages` (skip same-folder / existing basename, never overwrite). A file list with no images alerts “Paste image files only.” and does not paste a box. A file list wins over a bitmap thumbnail. A screenshot or snip (`clipboard.readImage`, no file list) is written into `imagesFolder` as `clipboard-YYYYMMDD-HHmmss.png` (`-2`, `-3`, … if that name exists), then the same folder sync as a drop. No `imagesFolder` alerts “Select an Image Folder first.” Otherwise the copied names stay teal and the canvas opens the first new image. A copied box is pasted when the system clipboard is unchanged since that copy. A screenshot or copied image files taken after the copy are imported instead. Image import also runs when no box is copied. Edit → Paste stays box-only.
 
 **Files:**
 - `src/renderer/scripts/workspace-canvas.js` — Ctrl+V
@@ -1194,7 +1194,7 @@ Renderer
 | Window preload | Separate preload per window (main vs splash) |
 | CSS | Dark theme (`#0b0b0d` main, `#0f1419` splash); thin custom scrollbar (`::-webkit-scrollbar` + `scrollbar-color`, gold active thumb) on overflow panes |
 | Storage path (planned) | `Documents/VisionForge/` |
-| App artifact name | `VisionForgev{version}.exe` (for example `VisionForgev1.0.14.exe`; `{version}` is `package.json` `version`) |
+| App artifact name | `VisionForgev{version}.exe` (for example `VisionForgev1.0.15.exe`; `{version}` is `package.json` `version`) |
 | Node version (CI) | 20 |
 | Module system | CommonJS (`require` / `module.exports`) |
 | HTML loading | `win.loadFile()` — no dev server |
@@ -1228,6 +1228,7 @@ Renderer
 | `visionforge:list-image-folder` | invoke | `register.js` | List image files in a folder (non-recursive) |
 | `visionforge:import-dropped-images` | invoke | `register.js` | Copy dropped image files into `imagesFolder` and append VFSln `assets` |
 | `visionforge:import-clipboard-images` | invoke | `register.js` | Copy clipboard image files, or write a screenshot PNG, into `imagesFolder` and append VFSln `assets` |
+| `visionforge:clipboard-fingerprint` | invoke | `register.js` | Hash the current clipboard image or file list so Ctrl+V can tell a new image from the one present when a box was copied |
 | `visionforge:load-project` | invoke | `register.js` | Read `.VFSln`, sync `assets`, import empty detections, record history |
 | `visionforge:open-solution` | push (main→renderer) | `index.js` send | Open a double-clicked `.VFSln` (`{ filePath }`) via `showWorkspace` |
 | `visionforge:update-project` | invoke | `register.js` | Merge keys into `.VFSln` and write (`imagesFolder` also syncs assets + detections) |
@@ -1271,10 +1272,10 @@ Renderer
 
 ---
 
-## Current State Notes (as of v1.0.14, `BUILD_VERSION` 14)
+## Current State Notes (as of v1.0.15, `BUILD_VERSION` 15)
 
 - **Splash/bootstrap** — Flowter-parity: splash shows immediately, license prefetch overlaps heavy IPC load, Register during `"Checking for updates…"`, `LICENSE_UPDATE` before splash close (no 1s delay before the send). Version label is `Version {version} Build +{build}` (build zero-padded to two digits)
-- **Updates:** `#btn-new-release` (top-right, gold glow) when local `BUILD_VERSION` 14 is less than server `buildVersion`. ForceUpdate locks the start page behind a non-dismissible download modal (`z-index` 1000)
+- **Updates:** `#btn-new-release` (top-right, gold glow) when local `BUILD_VERSION` 15 is less than server `buildVersion`. ForceUpdate locks the start page behind a non-dismissible download modal (`z-index` 1000)
 - **Minimize** uses `win.minimize()` so the app stays on the Windows taskbar (no system tray)
 - **Main window** maximizes after splash (not fullscreen)
 - **App logo** at `src/renderer/images/logo/VisionForge.png`
@@ -1295,7 +1296,7 @@ Renderer
 - **Settings:** titlebar gear opens `#settings-overlay` (left sections / right pane). **AI Model** sets this project’s ONNX path, type (Object Detection and Oriented Object Detection enabled; Image Classification and Instance Segmentation show **Coming soon**), and confidence (1–99%, default 25%). All three fields are disabled on the start page. Apply writes `onnxModelPath` / `onnxModelType` / `onnxConfidence` to the open `.VFSln`. Cancel / Escape discard unsaved edits.
 - **Process Image:** left-rail `fa-image` command (visible only when a project is open and a canvas image is previewed). Opens `#process-image-screen` with that `vfimg:` snapshot fit-to-screen. Process uses the project AI Model (`object-detection` or `oriented-object-detection`) and `onnxConfidence`, runs YOLO ONNX in main, and draws preview boxes (rotated polygons for OBB) plus a Detections tab. **Apply** writes those boxes (including `score`) through `applyWorkspaceDetections` and returns to the workspace. Back / Escape return without writing.
 - **Auto detect:** left-rail `fa-wand-magic-sparkles` (same visibility). The wand is disabled until the project has a detection model. If no model path is set on the solution, shows an error. If the type is not object detection or oriented object detection, shows an error. Otherwise runs ONNX on the current image using the project model and `onnxConfidence`, **replaces** that asset’s VFSln detections (including `angle` on OBB projects and `score`), and redraws canvas boxes / Detections tab. A **Revert** button appears on the top-left view toolbar until the image changes; Revert restores the previous detections. Changing images keeps the new boxes.
-- **Edit / Help:** Undo, Redo, Copy, Paste, and Delete live on Edit. Help opens Keyboard shortcuts (also F1) and About. Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z undo and redo per image (label edits use a project-level stack key). Ctrl+V adds clipboard images, or pastes a copied box when the clipboard has none. Edit → Paste stays box-only. History clears when the project closes.
+- **Edit / Help:** Undo, Redo, Copy, Paste, and Delete live on Edit. Help opens Keyboard shortcuts (also F1) and About. Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z undo and redo per image (label edits use a project-level stack key). Ctrl+V pastes a copied box when the clipboard is unchanged. A newer screenshot or copied image is added instead. Edit → Paste stays box-only. History clears when the project closes.
 - **Assets:** search, All / Labeled / Unlabeled / Flagged, **F** or the flag icon toggles `flagged`, and Thumbs (stored as `assetsThumbnails` in `configuration.vfson`). A/D and arrow frame steps follow the filtered list. Labels have an eye (hide) and Alt+click on the color circle (solo).
 - **Export OBB modes:** `yolo-obb`, `dota` (pixel corners, class name, difficulty 0), `rotated-rectangle-obb` (normalized xywh + radians), `4-point-quadrilateral` (pixel corners), `rotated-coco-json` (`bbox` xc,yc,w,h,angle in pixels plus 8-point `segmentation`).
 - **Tests:** `npm test` runs `tests/unit` for detection mapping, sidecar parse, export modes, `.VFSln` argv parsing, and clipboard file-list parsing.
